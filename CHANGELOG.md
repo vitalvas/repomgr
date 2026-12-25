@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.3](https://github.com/vitalvas/repomgr/compare/v0.7.2...v0.7.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* publish empty deb indexes for every supported architecture ([d46a540](https://github.com/vitalvas/repomgr/commit/d46a54014d3c8334a9ac120bdf26969f3cf9b90d))
+* remove empty doc.go files ([9420b91](https://github.com/vitalvas/repomgr/commit/9420b9138a3a9782e8a04287e4da2e541cf020e8))
+
 ## [0.7.2](https://github.com/vitalvas/repomgr/compare/v0.7.1...v0.7.2) (2026-11-26)
 
 
