@@ -29,33 +29,28 @@ type suiteConfig struct {
 	Architectures []string `yaml:"architectures"`
 }
 
-// seedIndexes publishes every component and architecture of a suite that
-// declares either, combining the declared ones with those from pool packages,
-// so the indexes exist even without packages.
+// seedIndexes gives every component, from pool packages or repo.yaml, an index
+// for each supported architecture, so apt finds every architecture it asks for.
 func (c repoConfig) seedIndexes(indexes map[indexKey][]indexEntry) {
+	components := make(map[indexKey]bool)
+
+	for key := range indexes {
+		components[indexKey{suite: key.suite, component: key.component}] = true
+	}
+
 	for suite, s := range c.Suites {
-		if len(s.Components) == 0 && len(s.Architectures) == 0 {
-			continue
+		for _, component := range s.Components {
+			components[indexKey{suite: suite, component: component}] = true
 		}
+	}
 
-		components := slices.Clone(s.Components)
-		archs := slices.Clone(s.Architectures)
+	for sc := range components {
+		for _, arch := range debfile.Architectures {
+			key := indexKey{suite: sc.suite, component: sc.component, arch: arch}
 
-		for key := range indexes {
-			if key.suite == suite {
-				components = append(components, key.component)
-				archs = append(archs, key.arch)
-			}
-		}
-
-		for _, component := range components {
-			for _, arch := range archs {
-				key := indexKey{suite: suite, component: component, arch: arch}
-
-				_, ok := indexes[key]
-				if !ok {
-					indexes[key] = nil
-				}
+			_, ok := indexes[key]
+			if !ok {
+				indexes[key] = nil
 			}
 		}
 	}

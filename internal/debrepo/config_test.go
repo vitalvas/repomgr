@@ -1,6 +1,7 @@
 package debrepo
 
 import (
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.vitalvas.com/repomgr/internal/debfile"
 )
 
 const specRepoYAML string = `origin: Example
@@ -107,27 +110,28 @@ func TestBuildRepoConfig(t *testing.T) {
 		assert.Contains(t, err.Error(), "suites.a.version")
 	})
 
-	t.Run("declared components and architectures publish empty indexes", func(t *testing.T) {
+	t.Run("declared components publish every supported architecture", func(t *testing.T) {
 		workdir := newWorkdir(t)
 		writeRepoYAML(t, workdir, "suites:\n  trixie:\n    components: [stable, testing]\n    architectures: [amd64, arm64]\n")
 
 		summaries, err := Build(t.Context(), workdir, buildTime)
 		require.NoError(t, err)
 		require.Len(t, summaries, 1)
-		assert.Equal(t, []string{"amd64", "arm64"}, summaries[0].Architectures)
+		assert.Equal(t, debfile.Architectures, summaries[0].Architectures)
 		assert.Zero(t, summaries[0].Packages)
 
 		release := readPublic(t, workdir, "dists", "trixie", "Release")
-		assert.Contains(t, release, "Architectures: amd64 arm64\nComponents: stable testing\n")
+		assert.Contains(t, release, "Architectures: all amd64 arm64 armel armhf i386\nComponents: stable testing\n")
 
 		for _, name := range []string{"InRelease", "Release.gpg"} {
 			assert.FileExists(t, filepath.Join(workdir, "public", "dists", "trixie", name))
 		}
 
 		for _, component := range []string{"stable", "testing"} {
-			for _, arch := range []string{"binary-amd64", "binary-arm64"} {
-				assert.Empty(t, readPublic(t, workdir, "dists", "trixie", component, arch, "Packages"))
-				assert.Contains(t, release, path.Join(component, arch, "Packages.gz"))
+			for _, arch := range debfile.Architectures {
+				dir := fmt.Sprintf("binary-%s", arch)
+				assert.Empty(t, readPublic(t, workdir, "dists", "trixie", component, dir, "Packages"))
+				assert.Contains(t, release, path.Join(component, dir, "Packages.gz"))
 			}
 		}
 
@@ -136,47 +140,23 @@ func TestBuildRepoConfig(t *testing.T) {
 		assert.FileExists(t, filepath.Join(workdir, "public", "dists", "trixie", "testing", "binary-arm64", "Packages"))
 	})
 
-	t.Run("declared indexes merge with pool packages", func(t *testing.T) {
+	t.Run("declared components merge with pool packages", func(t *testing.T) {
 		workdir := newWorkdir(t)
-		writeRepoYAML(t, workdir, "suites:\n  trixie:\n    components: [main]\n    architectures: [arm64]\n")
+		writeRepoYAML(t, workdir, "suites:\n  trixie:\n    components: [testing]\n")
 		addPkg(t, workdir, "trixie", "main", ctl("foo", "1.0", ""))
 
 		_, err := Build(t.Context(), workdir, buildTime)
 		require.NoError(t, err)
 
 		assert.Contains(t, readPublic(t, workdir, "dists", "trixie", "main", "binary-amd64", "Packages"), "Package: foo\n")
-		assert.Empty(t, readPublic(t, workdir, "dists", "trixie", "main", "binary-arm64", "Packages"))
-		assert.Contains(t, readPublic(t, workdir, "dists", "trixie", "Release"), "Architectures: amd64 arm64\n")
+		assert.Empty(t, readPublic(t, workdir, "dists", "trixie", "main", "binary-armhf", "Packages"))
+		assert.Empty(t, readPublic(t, workdir, "dists", "trixie", "testing", "binary-amd64", "Packages"))
+		assert.Contains(t, readPublic(t, workdir, "dists", "trixie", "Release"), "Components: main testing\n")
 	})
 
-	t.Run("components or architectures alone combine with pool packages", func(t *testing.T) {
-		cases := map[string]struct {
-			yaml string
-			want []string
-		}{
-			"components only":    {"suites:\n  trixie:\n    components: [testing]\n", []string{"testing", "binary-amd64"}},
-			"architectures only": {"suites:\n  trixie:\n    architectures: [arm64]\n", []string{"main", "binary-arm64"}},
-			"neither":            {"suites:\n  trixie:\n    version: \"13\"\n", []string{"main", "binary-amd64"}},
-		}
-
-		for name, tc := range cases {
-			t.Run(name, func(t *testing.T) {
-				workdir := newWorkdir(t)
-				writeRepoYAML(t, workdir, tc.yaml)
-				addPkg(t, workdir, "trixie", "main", ctl("foo", "1.0", ""))
-
-				_, err := Build(t.Context(), workdir, buildTime)
-				require.NoError(t, err)
-
-				assert.Contains(t, readPublic(t, workdir, "dists", "trixie", "main", "binary-amd64", "Packages"), "Package: foo\n")
-				assert.FileExists(t, filepath.Join(workdir, "public", "dists", "trixie", tc.want[0], tc.want[1], "Packages"))
-			})
-		}
-	})
-
-	t.Run("components or architectures alone on an empty pool publish nothing", func(t *testing.T) {
+	t.Run("architectures alone on an empty pool publish nothing", func(t *testing.T) {
 		workdir := newWorkdir(t)
-		writeRepoYAML(t, workdir, "suites:\n  trixie:\n    components: [main]\n")
+		writeRepoYAML(t, workdir, "suites:\n  trixie:\n    architectures: [arm64]\n")
 
 		_, err := Build(t.Context(), workdir, buildTime)
 		require.NoError(t, err)
